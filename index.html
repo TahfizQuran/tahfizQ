@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>Aplikasi Setoran Hafalan Al-Qur'an</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+  <script src="https://cdn.jsdelivr.net/npm/sweetalert2@11"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+  <script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf-autotable/3.5.28/jspdf.plugin.autotable.min.js"></script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap');
+    body { font-family: 'Inter', sans-serif; background-color: #e5e7eb; }
+    ::-webkit-scrollbar { width: 0px; background: transparent; }
+    .loader { border: 4px solid #f3f3f3; border-top: 4px solid #10b981; border-radius: 50%; width: 40px; height: 40px; animation: spin 1s linear infinite; }
+    @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+    .btn-active:active { transform: scale(0.96); opacity: 0.9; }
+  </style>
+</head>
+<body class="bg-gray-200 min-h-screen flex justify-center antialiased">
+  <div id="app-root" class="min-h-screen w-full sm:max-w-md bg-gray-50 flex flex-col relative shadow-2xl overflow-x-hidden"></div>
+
+<script>
+// ==========================================
+// 1. KONFIGURASI & STATE (GLOBAL)
+// ==========================================
+const IS_PREVIEW = false; // Ubah ke true jika ingin mencoba data contoh tanpa database
+const GAS_URL = "URL_DEPLOY_GAS_ANDA_DISINI"; // GANTI DENGAN URL WEB APP (/exec) GOOGLE APPS SCRIPT ANDA
+
+let state = {
+  user: null, activeTab: 'beranda', activeTabOrtu: 'beranda', inputType: 'hafalan', 
+  santri: [], setoran: [], kelas: [], ustadz: [], mutabaah: [], santri_info: null, pengumuman: '',
+  pengaturan: { nama_lembaga: 'Lembaga Pendidikan Al-Quran', nama_pimpinan: 'Mudir TPQ', logo: '', link_wa: '', alamat: '', telepon: '', email: '', website: '' },
+  isLoading: false
+};
+
+const dummyData = {
+  pengumuman: "Assalamu'alaikum Warahmatullahi Wabarakatuh. Diberitahukan kepada seluruh wali santri, Ujian Tahfidz Juz 30 akan dilaksanakan pada hari Jumat pekan depan.",
+  pengaturan: { nama_lembaga: 'TPQ Al-Hidayah', nama_pimpinan: 'Ustadz Fulan Al-Hafidz', logo: '', link_wa: '', alamat: 'Jl. Sudirman No. 123', telepon: '081234567890', email: 'info@tpq.com', website: '' },
+  users: [
+    { id_user: 'U001', username: 'admin', password: 'admin2026', role: 'Ustadz', nama_lengkap: 'Admin Pusat', id_santri: '' },
+    { id_user: 'U002', username: 'ahmad2023001', password: 'X7k9P', role: 'OrangTua', nama_lengkap: 'Orang Tua Ananda Ahmad Abdullah', id_santri: 'S001' }
+  ],
+  santri: [
+    { id_santri: 'S001', nis: '2023001', nama_santri: 'Ahmad Abdullah', halaqah: 'Abu Bakar', jumlah_hafalan: '2 Juz', murojaah: 'An-Naba', juz_hafal: 'Juz 30, 29', username_ortu: 'ahmad2023001', password_ortu: 'X7k9P' }
+  ],
+  kelas: [{ id_kelas: 'K001', nama_kelas: 'Abu Bakar' }],
+  setoran: [
+    { id_setoran: 'SET001', tanggal: '2026-05-10', id_santri: 'S001', nama_santri: 'Ahmad Abdullah', surah: 'Al-Baqarah', ayat: '1-10', tilawah: '-', hadits: "-", kualitas: 'Muntaz', catatan: 'Tingkatkan murojaah.', nama_ustadz: 'Ustadz Fulan' }
+  ],
+  mutabaah: [
+    { id_mutabaah: 'MUT001', tanggal: '2026-05-11', id_santri: 'S001', subuh: 'Ya', dzuhur: 'Ya', ashar: 'Ya', maghrib: 'Ya', isya: 'Ya', dhuha: 'Ya', tilawah: 'Ya', catatan: 'Alhamdulillah ananda rajin.' }
+  ]
+};
+
+const DAFTAR_SURAH = ["Al-Fatihah", "Al-Baqarah", "Ali 'Imran", "An-Nisa'", "Al-Ma'idah", "Al-An'am", "Al-A'raf", "Al-Anfal", "At-Taubah", "Yunus", "Hud", "Yusuf", "Ar-Ra'd", "Ibrahim", "Al-Hijr", "An-Nahl", "Al-Isra'", "Al-Kahf", "Maryam", "Ta Ha", "Al-Anbiya'", "Al-Hajj", "Al-Mu'minun", "An-Nur", "Al-Furqan", "Asy-Syu'ara'", "An-Naml", "Al-Qasas", "Al-'Ankabut", "Ar-Rum", "Luqman", "As-Sajdah", "Al-Ahzab", "Saba'", "Fatir", "Ya Sin", "As-Saffat", "Sad", "Az-Zumar", "Ghafir", "Fussilat", "Asy-Syura", "Az-Zukhruf", "Ad-Dukhan", "Al-Jasiyah", "Al-Ahqaf", "Muhammad", "Al-Fath", "Al-Hujurat", "Qaf", "Az-Zariyat", "At-Tur", "An-Najm", "Al-Qamar", "Ar-Rahman", "Al-Waqi'ah", "Al-Hadid", "Al-Mujadilah", "Al-Hasyr", "Al-Mumtahanah", "As-Saff", "Al-Jumu'ah", "Al-Munafiqun", "At-Tagabun", "At-Talaq", "At-Tahrim", "Al-Mulk", "Al-Qalam", "Al-Haqqah", "Al-Ma'arij", "Nuh", "Al-Jinn", "Al-Muzzammil", "Al-Muddassir", "Al-Qiyamah", "Al-Insan", "Al-Mursalat", "An-Naba'", "An-Nazi'at", "'Abasa", "At-Takwir", "Al-Infitar", "Al-Mutaffifin", "Al-Insyiqaq", "Al-Buruj", "At-Tariq", "Al-A'la", "Al-Gasyiyah", "Al-Fajr", "Al-Balad", "Asy-Syams", "Al-Lail", "Ad-Duha", "Asy-Syarh", "At-Tin", "Al-'Alaq", "Al-Qadr", "Al-Bayyinah", "Az-Zalzalah", "Al-'Adiyat", "Al-Qari'ah", "At-Takasur", "Al-'Asr", "Al-Humazah", "Al-Fil", "Quraisy", "Al-Ma'un", "Al-Kausar", "Al-Kafirun", "An-Nasr", "Al-Lahab", "Al-Ikhlas", "Al-Falaq", "An-Nas"];
+
+// ==========================================
+// 2. FUNGSI UTILITY & API (GLOBAL)
+// ==========================================
+window.generateRandomPass = function() {
+  const chars = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789";
+  let pass = "";
+  for (let i = 0; i < 6; i++) pass += chars.charAt(Math.floor(Math.random() * chars.length));
+  return pass;
+};
+
+window.apiCall = async function(action, payload) {
+  if (IS_PREVIEW) {
+    return new Promise(resolve => {
+      setTimeout(() => {
+        if (action === 'login') {
+          const u = dummyData.users.find(x => x.username === payload.username && x.password === payload.password);
+          resolve({ success: !!u, user: u, message: u ? 'Login berhasil' : 'Username/Password salah' });
+        } else if (action === 'getDataUstadz') {
+          resolve({ success: true, santri: dummyData.santri, setoran: dummyData.setoran, kelas: dummyData.kelas, ustadz: dummyData.users.filter(u => u.role === 'Ustadz'), pengumuman: dummyData.pengumuman, mutabaah: dummyData.mutabaah, pengaturan: dummyData.pengaturan });
+        } else if (action === 'getDataOrtu') {
+          resolve({ success: true, setoran: dummyData.setoran.filter(x => x.id_santri === payload.id_santri), mutabaah: dummyData.mutabaah.filter(x => x.id_santri === payload.id_santri), santri_info: dummyData.santri.find(x => x.id_santri === payload.id_santri), pengumuman: dummyData.pengumuman, pengaturan: dummyData.pengaturan });
+        } else if (action === 'addSetoran') {
+          payload.id_setoran = 'SET' + Date.now();
+          dummyData.setoran.unshift(payload);
+          resolve({ success: true, message: 'Laporan berhasil disimpan' });
+        } else {
+          resolve({ success: true, message: 'Berhasil diproses (Preview)' });
+        }
+      }, 600);
+    });
+  } else {
+    if (!GAS_URL || GAS_URL === "URL_DEPLOY_GAS_ANDA_DISINI") {
+      return { success: false, message: 'GAS_URL belum diisi di dalam file index.html!' };
+    }
+    try {
+      const response = await fetch(GAS_URL, {
+        method: 'POST',
+        body: JSON.stringify({ action: action, payload: payload }),
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' }
+      });
+      return await response.json();
+    } catch (e) {
+      return { success: false, message: 'Gagal terhubung ke database. Detail: ' + e.message };
+    }
+  }
+};
+
+window.copyToClipboard = function(text) {
+  if (navigator.clipboard && window.isSecureContext) {
+    navigator.clipboard.writeText(text).then(() => {
+      Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Berhasil disalin!', showConfirmButton: false, timer: 2000 });
+    }).catch(() => fallbackCopy(text));
+  } else {
+    fallbackCopy(text);
+  }
+};
+
+function fallbackCopy(text) {
+  const el = document.createElement('textarea');
+  el.value = text;
+  document.body.appendChild(el);
+  el.select();
+  try {
+    document.execCommand('copy');
+    Swal.fire({ toast: true, position: 'top-end', icon: 'success', title: 'Berhasil disalin!', showConfirmButton: false, timer: 2000 });
+  } catch (err) {
+    Swal.fire({ toast: true, position: 'top-end', icon: 'error', title: 'Gagal menyalin teks', showConfirmButton: false, timer: 2000 });
+  }
+  document.body.removeChild(el);
+}
+
+window.togglePassword = function() {
+  const passInput = document.getElementById('password');
+  const toggleIcon = document.getElementById('toggle-icon');
+  if (passInput.type === 'password') {
+    passInput.type = 'text';
+    toggleIcon.classList.remove('fa-eye');
+    toggleIcon.classList.add('fa-eye-slash', 'text-green-600');
+  } else {
+    passInput.type = 'password';
+    toggleIcon.classList.remove('fa-eye-slash', 'text-green-600');
+    toggleIcon.classList.add('fa-eye');
+  }
+};
+
+window.searchData = function(cardClass, keyword) {
+  const elements = document.querySelectorAll(cardClass);
+  const lowerKeyword = keyword.toLowerCase();
+  elements.forEach(el => {
+    el.style.display = el.innerText.toLowerCase().includes(lowerKeyword) ? '' : 'none';
+  });
+};
+
+// ==========================================
+// 3. CORE RENDERERS
+// ==========================================
+window.renderApp = function() {
+  const root = document.getElementById('app-root');
+  if (!state.user) {
+    root.innerHTML = window.renderLogin();
+  } else if (state.user.role === 'Ustadz') {
+    root.innerHTML = window.renderUstadzDashboard();
+    if (state.activeTab === 'input-setoran') window.populateSantriSelect();
+  } else if (state.user.role === 'OrangTua') {
+    root.innerHTML = window.renderOrtuDashboard();
+  }
+};
+
+window.renderLoading = function() {
+  return `<div class="flex flex-col items-center justify-center h-full min-h-[300px]"><div class="loader mb-4"></div><p class="text-gray-500 font-medium text-sm">Memuat data...</p></div>`;
+};
+
+window.getWatermark = function() {
+  return `
+    <div class="mt-8 text-center pb-6">
+      <p class="text-[10px] text-gray-400 font-medium">Dilarang keras untuk menjual aplikasi ini.</p>
+    </div>
+  `;
+};
+
+window.getBismillahBg = function() {
+  return `<div class="absolute inset-0 flex items-center justify-center opacity-[0.08] pointer-events-none select-none z-0 overflow-hidden"><span style="font-family: 'Traditional Arabic', 'Amiri', serif; font-size: 3rem; white-space: nowrap; font-weight: bold;">بِسْمِ اللَّهِ الرَّحْمَٰنِ الرَّحِيمِ</span></div>`;
+};
+
+// ==========================================
+// 4. LOGIN & USTADZ VIEWS
+// ==========================================
+window.renderLogin = function() {
+  const logoTampil = state.pengaturan?.logo 
+      ? `<img src="${state.pengaturan.logo}" class="w-full h-full object-cover">` 
+      : `<i class="fas fa-quran text-green-600 text-4xl"></i>`;
+  const isUrlEmpty = !IS_PREVIEW && (!GAS_URL || GAS_URL === "URL_DEPLOY_GAS_ANDA_DISINI");
+
+  return `
+    <div class="flex flex-col min-h-screen bg-white pb-10">
+      <div class="bg-gradient-to-b from-green-600 to-green-700 rounded-b-[40px] pt-14 pb-12 px-6 text-center text-white shadow-lg mb-8 relative overflow-hidden">
+        ${window.getBismillahBg()}
+        <div class="relative z-10 w-24 h-24 bg-white rounded-full flex items-center justify-center mx-auto mb-4 shadow-inner overflow-hidden border-4 border-white/20">
+          ${logoTampil}
+        </div>
+        <h2 class="relative z-10 text-2xl font-bold">Sistem Tahfidz</h2>
+        <p class="relative z-10 text-green-100 text-sm mt-1">${state.pengaturan?.nama_lembaga || 'Hafalan & Tilawah Santri'}</p>
+      </div>
+      <div class="px-6 flex-grow">
+        ${isUrlEmpty ? `<div class="mb-5 p-3.5 bg-amber-50 text-amber-800 text-xs rounded-xl border border-amber-300 shadow-sm leading-relaxed"><b><i class="fas fa-exclamation-triangle mr-1"></i> Konfigurasi Diperlukan:</b><br>Ganti teks <code class="bg-amber-100 px-1 rounded">URL_DEPLOY_GAS_ANDA_DISINI</code> di dalam file <b>index.html</b> dengan URL Web App (<code>/exec</code>) Google Apps Script Anda.</div>` : ''}
+        ${IS_PREVIEW ? `<div class="mb-5 p-3 bg-yellow-50 text-yellow-800 text-xs rounded-xl border border-yellow-200 shadow-sm"><b>MODE PREVIEW AKTIF</b><br>Admin: admin / admin2026<br>Ortu: ahmad2023001 / X7k9P</div>` : ''}
+        
+        <div id="login-error" class="hidden mb-4 p-3 bg-red-50 text-red-600 text-xs font-bold rounded-xl border border-red-200 text-center"></div>
+        <form onsubmit="window.handleLogin(event)" class="space-y-4">
+          <div>
+            <label class="block text-xs font-bold text-gray-500 mb-1.5 ml-1 uppercase">Username</label>
+            <div class="relative bg-gray-50 rounded-xl border border-gray-200">
+              <i class="fas fa-user absolute left-4 top-3.5 text-gray-400"></i>
+              <input type="text" id="username" placeholder="Masukkan username" class="w-full bg-transparent pl-12 pr-4 py-3 text-sm focus:ring-2 focus:ring-green-500 rounded-xl outline-none" required>
+            </div>
+          </div>
+          <div>
+            <label class="block text-xs font-bold text-gray-500 mb-1.5 ml-1 uppercase">Password</label>
+            <div class="relative bg-gray-50 rounded-xl border border-gray-200">
+              <i class="fas fa-lock absolute left-4 top-3.5 text-gray-400"></i>
+              <input type="password" id="password" placeholder="Masukkan password" class="w-full bg-transparent pl-12 pr-12 py-3 text-sm focus:ring-2 focus:ring-green-500 rounded-xl outline-none" required>
+              <button type="button" onclick="window.togglePassword()" class="absolute right-4 top-3.5 text-gray-400 hover:text-green-600 outline-none"><i class="fas fa-eye" id="toggle-icon"></i></button>
+            </div>
+          </div>
+          <button type="submit" id="btn-login" class="w-full bg-green-600 hover:bg-green-700 text-white font-bold py-3.5 rounded-xl shadow-[0_4px_14px_0_rgba(16,185,129,0.39)] btn-active mt-6">Masuk Sekarang</button>
+        </form>
+        ${window.getWatermark()}
+      </div>
+    </div>
+  `;
+};
+
+window.renderUstadzDashboard = function() {
+  return `
+    <header class="bg-green-700 text-white shadow-md fixed top-0 w-full sm:max-w-md z-40 px-4 h-14 flex items-center justify-between">
+      <div class="flex items-center gap-3"><div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center"><i class="fas fa-user-tie text-sm"></i></div><div><h1 class="font-bold text-sm">Panel Asatidz</h1><p class="text-[10px] text-green-100">${state.user.nama_lengkap}</p></div></div>
+      <button onclick="window.handleLogout()" title="Keluar" class="w-8 h-8 rounded-full bg-red-500/20 text-red-100 hover:bg-red-500 btn-active"><i class="fas fa-sign-out-alt"></i></button>
+    </header>
+    <main class="flex-grow p-4 pt-16 pb-24 w-full">
+      ${state.isLoading ? window.renderLoading() : (state.activeTab === 'beranda' ? window.renderBeranda() : state.activeTab === 'input-setoran' ? window.renderInputSetoran() : state.activeTab === 'data-santri' ? window.renderDataSantri() : state.activeTab === 'data-kelas' ? window.renderDataKelas() : state.activeTab === 'pengaturan' ? window.renderPengaturan() : state.activeTab === 'data-ustadz' ? window.renderDataUstadz() : window.renderRiwayatUstadz())}
+      ${!state.isLoading ? window.getWatermark() : ''}
+    </main>
+    <nav class="bg-white border-t border-gray-100 fixed bottom-0 w-full sm:max-w-md z-40 h-16 flex justify-around items-center pb-1 px-1">
+      ${['beranda','input-setoran','data-santri','data-kelas','riwayat'].map(tab => `<button onclick="window.switchTab('${tab}')" class="flex flex-col items-center justify-center w-full h-full gap-1 btn-active ${state.activeTab === tab ? 'text-green-600' : 'text-gray-400'}"><i class="fas fa-${tab==='beranda'?'home':tab==='input-setoran'?'edit':tab==='data-santri'?'users':tab==='data-kelas'?'chalkboard-teacher':'history'} text-[16px] mb-0.5"></i><span class="text-[9px] font-bold capitalize">${tab.replace('-',' ')}</span></button>`).join('')}
+    </nav>
+  `;
+};
+
+window.renderBeranda = function() {
+  return `
+    <div class="px-1 pt-2">
+      <div class="bg-gradient-to-br from-green-600 to-green-800 rounded-3xl p-6 text-white shadow-lg mb-6 relative overflow-hidden">
+        ${window.getBismillahBg()}
+        <div class="absolute -right-4 -bottom-4 opacity-20 z-0"><i class="fas fa-quran text-[100px]"></i></div>
+        <p class="relative z-10 text-green-100 text-xs font-bold uppercase mb-1">${state.pengaturan.nama_lembaga}</p>
+        <h2 class="relative z-10 text-xl font-bold">Ahlan, ${state.user.nama_lengkap}</h2>
+        <div class="mt-4 bg-white/10 rounded-xl p-3 inline-flex items-center gap-3 text-xs relative z-10"><i class="fas fa-calendar-alt"></i> ${new Date().toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' })}</div>
+      </div>
+      
+      <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 ml-2"><i class="fas fa-chart-pie mr-2 text-green-500"></i> Statistik Data</h3>
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 flex flex-row items-center mb-6 overflow-hidden">
+        <div class="w-1/4 py-3 border-r border-gray-100 flex flex-col items-center justify-center"><div class="w-7 h-7 rounded-full bg-indigo-50 text-indigo-600 flex items-center justify-center mb-1"><i class="fas fa-user-tie text-xs"></i></div><p class="text-sm font-bold text-gray-800">${state.ustadz.length}</p><p class="text-[8px] text-gray-400 uppercase font-bold">Asatidz</p></div>
+        <div class="w-1/4 py-3 border-r border-gray-100 flex flex-col items-center justify-center"><div class="w-7 h-7 rounded-full bg-emerald-50 text-emerald-600 flex items-center justify-center mb-1"><i class="fas fa-user-graduate text-xs"></i></div><p class="text-sm font-bold text-gray-800">${state.santri.length}</p><p class="text-[8px] text-gray-400 uppercase font-bold">Santri</p></div>
+        <div class="w-1/4 py-3 border-r border-gray-100 flex flex-col items-center justify-center"><div class="w-7 h-7 rounded-full bg-teal-50 text-teal-600 flex items-center justify-center mb-1"><i class="fas fa-book text-xs"></i></div><p class="text-sm font-bold text-gray-800">${state.kelas.length}</p><p class="text-[8px] text-gray-400 uppercase font-bold">Kelas</p></div>
+        <div class="w-1/4 py-3 flex flex-col items-center justify-center"><div class="w-7 h-7 rounded-full bg-lime-50 text-lime-600 flex items-center justify-center mb-1"><i class="fas fa-check-circle text-xs"></i></div><p class="text-sm font-bold text-gray-800">${state.setoran.length}</p><p class="text-[8px] text-gray-400 uppercase font-bold">Laporan</p></div>
+      </div>
+
+      <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 ml-2"><i class="fas fa-bullhorn text-yellow-500"></i> Siarkan Pengumuman</h3>
+      <div class="bg-white rounded-2xl p-4 shadow-sm border border-gray-100 mb-6">
+        <form onsubmit="window.handleSavePengumuman(event)"><textarea id="inp-pengumuman" rows="3" class="w-full bg-yellow-50 border border-yellow-200 rounded-xl p-3 text-sm outline-none mb-3">${state.pengumuman}</textarea><button type="submit" class="w-full bg-yellow-500 hover:bg-yellow-600 text-white font-bold py-3 rounded-xl shadow-md btn-active">Broadcast Pesan</button></form>
+      </div>
+      
+      <h3 class="text-xs font-bold text-gray-500 uppercase tracking-wider mb-3 ml-2"><i class="fas fa-th-large text-green-500"></i> Menu Ekstra</h3>
+      <div class="flex flex-row gap-2 mb-6 px-1">
+        <button onclick="window.switchTab('data-ustadz')" class="w-1/3 bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex flex-col items-center justify-center gap-1 btn-active">
+          <div class="w-8 h-8 bg-indigo-50 text-indigo-700 rounded-full flex items-center justify-center text-sm"><i class="fas fa-user-tie"></i></div>
+          <span class="text-[9px] font-bold text-gray-700">Asatidz</span>
+        </button>
+        <button onclick="window.switchTab('pengaturan')" class="w-1/3 bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex flex-col items-center justify-center gap-1 btn-active">
+          <div class="w-8 h-8 bg-gray-50 text-gray-700 rounded-full flex items-center justify-center text-sm"><i class="fas fa-cog"></i></div>
+          <span class="text-[9px] font-bold text-gray-700">Pengaturan</span>
+        </button>
+        <a href="https://wa.me/6285342026773?text=Assalamualaikum%20Taufik%20Ardiantoro" target="_blank" class="w-1/3 bg-white p-3 rounded-xl shadow-sm border border-gray-100 flex flex-col items-center justify-center gap-0.5 btn-active text-center">
+          <div class="w-8 h-8 bg-green-50 text-green-600 rounded-full flex items-center justify-center text-sm mb-0.5"><i class="fab fa-whatsapp"></i></div>
+          <span class="text-[9px] font-bold text-gray-700 leading-tight">Suhardi Amir & Taufik Ardiantoro</span>
+          <span class="text-[8px] text-green-600 font-medium">085342026773</span>
+        </a>
+      </div>
+    </div>
+  `;
+};
+
+window.renderPengaturan = function() {
+  return `
+    <div class="px-1 pt-2">
+      <h3 class="text-sm font-bold text-gray-800 mb-5"><i class="fas fa-cog text-gray-500"></i> Pengaturan Institusi</h3>
+      <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5 mb-8">
+        <form onsubmit="window.handleSavePengaturan(event)" class="space-y-4">
+          <div class="flex flex-col items-center mb-6 border-b pb-6">
+            <div class="relative w-24 h-24 mb-3 rounded-full border-4 border-gray-100 bg-gray-50 flex items-center justify-center overflow-hidden"><img id="preview-logo" src="${state.pengaturan.logo || 'https://via.placeholder.com/150?text=Logo'}" class="w-full h-full object-cover"></div>
+            <label class="bg-gray-100 hover:bg-gray-200 text-xs font-bold py-2 px-4 rounded-lg cursor-pointer"><i class="fas fa-upload"></i> Upload Logo<input type="file" accept="image/png, image/jpeg" class="hidden" onchange="window.compressAndPreviewImage(event)"></label>
+            <input type="hidden" id="inp-logo-base64" value="${state.pengaturan.logo}">
+            <p class="text-[9px] text-gray-400 mt-2 text-center">Logo akan muncul otomatis di Header Rapor & Sertifikat.</p>
+          </div>
+          <div><label class="block text-xs font-bold text-gray-500 mb-1">Nama Lembaga</label><input type="text" id="set-lembaga" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" value="${state.pengaturan.nama_lembaga}" required></div>
+          <div><label class="block text-xs font-bold text-gray-500 mb-1">Nama Pimpinan</label><input type="text" id="set-pimpinan" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" value="${state.pengaturan.nama_pimpinan}" required></div>
+          <div><label class="block text-xs font-bold text-gray-500 mb-1">Alamat</label><textarea id="set-alamat" class="w-full bg-gray-50 border rounded-xl p-3 text-sm">${state.pengaturan.alamat}</textarea></div>
+          <div class="grid grid-cols-2 gap-3">
+            <div><label class="block text-xs font-bold text-gray-500 mb-1">Telepon</label><input type="tel" id="set-telepon" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" value="${state.pengaturan.telepon}"></div>
+            <div><label class="block text-xs font-bold text-gray-500 mb-1">Email</label><input type="email" id="set-email" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" value="${state.pengaturan.email}"></div>
+          </div>
+          <div><label class="block text-xs font-bold text-gray-500 mb-1">Website Lembaga</label><input type="url" id="set-website" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" value="${state.pengaturan.website}"></div>
+          <div><label class="block text-xs font-bold text-green-600 mt-2 mb-1"><i class="fab fa-whatsapp"></i> Link Grup WA</label><input type="text" id="set-wa" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" value="${state.pengaturan.link_wa}"></div>
+          <button type="submit" class="w-full bg-gray-800 text-white font-bold py-3.5 rounded-xl btn-active mt-4">Simpan Pengaturan</button>
+        </form>
+      </div>
+    </div>
+  `;
+};
+
+window.renderInputSetoran = function() {
+  const opt = DAFTAR_SURAH.map((s, i) => `<option value="${s}">${i+1}. ${s}</option>`).join('');
+  let fields = state.inputType === 'hafalan' ? `<div class="grid grid-cols-2 gap-3"><div><label class="block text-xs font-bold text-gray-500 mb-1">Surah</label><select id="inp-surah" class="w-full bg-white border rounded-xl p-3 text-sm" required><option value="">Pilih Surah...</option>${opt}</select></div><div><label class="block text-xs font-bold text-gray-500 mb-1">Ayat</label><input type="text" id="inp-ayat" class="w-full bg-white border rounded-xl p-3 text-sm" placeholder="1-10" required></div></div>` : state.inputType === 'tilawah' ? `<div><label class="block text-xs font-bold text-gray-500 mb-1">Batas Tilawah</label><input type="text" id="inp-tilawah" class="w-full bg-white border rounded-xl p-3 text-sm" placeholder="Iqro 6 Hal 15" required></div>` : `<div><label class="block text-xs font-bold text-gray-500 mb-1">Hadits/Doa</label><input type="text" id="inp-hadits" class="w-full bg-white border rounded-xl p-3 text-sm" placeholder="Arba'in ke-1" required></div>`;
+  return `
+    <div class="bg-white rounded-2xl shadow-sm border border-gray-100 p-5">
+      <h3 class="font-bold text-gray-800 mb-5 border-b pb-3"><i class="fas fa-edit text-green-600"></i> Form Input Laporan</h3>
+      <div class="flex bg-gray-100 p-1 rounded-xl mb-5">
+        ${['hafalan','tilawah','hadits'].map(t => `<button type="button" onclick="window.switchInputType('${t}')" class="flex-1 py-2 text-xs font-bold rounded-lg ${state.inputType === t ? 'bg-white shadow text-green-600' : 'text-gray-500'} capitalize">${t}</button>`).join('')}
+      </div>
+      <form onsubmit="window.handleSubmitSetoran(event)" class="space-y-4">
+        <div><label class="block text-xs font-bold text-gray-500 mb-1">Pilih Santri</label><select id="inp-santri" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" required></select></div>
+        <div class="bg-gray-50 p-4 rounded-xl border">${fields}</div>
+        <div class="grid grid-cols-2 gap-4">
+          <div><label class="block text-xs font-bold text-gray-500 mb-1">Kualitas</label><select id="inp-kualitas" class="w-full bg-gray-50 border rounded-xl p-3 text-sm"><option value="Muntaz">Muntaz</option><option value="Jayyid">Jayyid</option><option value="Maqbul">Maqbul</option><option value="Rasib">Rasib</option></select></div>
+          <div><label class="block text-xs font-bold text-gray-500 mb-1">Evaluasi</label><textarea id="inp-catatan" rows="1" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" placeholder="Catatan..."></textarea></div>
+        </div>
+        <button type="submit" class="w-full bg-gray-800 text-white font-bold py-3.5 rounded-xl btn-active mt-6">Simpan ke Database</button>
+      </form>
+    </div>
+  `;
+};
+
+window.renderDataSantri = function() {
+  let cards = state.santri.map((s, i) => {
+    let namaSantri = s.nama_santri || s.nama || 'Tanpa Nama';
+    return `
+    <div class="santri-card bg-white p-3.5 rounded-xl shadow-sm border border-gray-100 mb-3 overflow-hidden">
+      <div class="flex items-center gap-3 mb-2">
+        <div class="w-10 h-10 rounded-full bg-green-50 text-green-700 flex items-center justify-center font-bold text-sm shrink-0">${i+1}</div>
+        <div class="flex-grow min-w-0"><h4 class="font-bold text-gray-800 text-sm truncate">${namaSantri}</h4><p class="text-[11px] text-gray-500">NIS: ${s.nis || '-'} • <span class="text-blue-600">${s.halaqah}</span></p></div>
+      </div>
+      <div class="mb-3 bg-indigo-50/50 p-2 rounded-lg border text-[10px] flex justify-between items-center">
+        <div><span class="text-indigo-700 font-bold block mb-0.5"><i class="fas fa-key"></i> Akun Wali Santri:</span><span class="text-gray-600">User: <b class="text-indigo-900">${s.username_ortu}</b> | Pass: <b class="text-indigo-900">${s.password_ortu}</b></span></div>
+        <button onclick="window.copyToClipboard('Akun Wali Santri Ananda ${namaSantri}\nUsername: ${s.username_ortu}\nPassword: ${s.password_ortu}')" class="w-8 h-8 rounded bg-white shadow-sm flex items-center justify-center text-indigo-500 btn-active"><i class="fas fa-copy"></i></button>
+      </div>
+      <div class="flex justify-end gap-1.5 border-t pt-3">
+        <button onclick="window.openModalSertifikat('${s.id_santri}')" class="bg-yellow-50 text-yellow-600 px-3 py-1.5 rounded border text-[10px] font-bold btn-active"><i class="fas fa-award"></i> Sertifikat</button>
+        <button onclick="window.openModalMutabaahUstadz('${s.id_santri}')" title="Buku Penghubung" class="bg-purple-50 text-purple-600 w-8 h-8 rounded border flex items-center justify-center btn-active"><i class="fas fa-calendar-check text-sm"></i></button>
+        <button onclick="window.openModalProgress('${s.id_santri}')" title="Update Progress" class="bg-amber-50 text-amber-600 w-8 h-8 rounded border flex items-center justify-center btn-active"><i class="fas fa-chart-line text-sm"></i></button>
+        <button onclick="window.openModalRapor('${s.id_santri}')" title="Cetak Rapor" class="bg-blue-50 text-blue-600 w-8 h-8 rounded border flex items-center justify-center btn-active"><i class="fas fa-print text-sm"></i></button>
+      </div>
+    </div>
+  `}).join('');
+  return `
+    <div>
+      <div class="flex gap-2 mb-4">
+        <button onclick="document.getElementById('modal-manual').classList.remove('hidden')" class="flex-1 bg-blue-600 text-white py-3 rounded-xl text-xs font-bold btn-active"><i class="fas fa-user-plus mb-1 block text-lg"></i> Manual</button>
+        <button onclick="document.getElementById('modal-excel').classList.remove('hidden')" class="flex-1 bg-emerald-600 text-white py-3 rounded-xl text-xs font-bold btn-active"><i class="fas fa-file-excel mb-1 block text-lg"></i> Import Excel</button>
+      </div>
+      <input type="text" onkeyup="window.searchData('.santri-card', this.value)" placeholder="🔍 Cari Nama atau NIS Santri..." class="w-full bg-white border rounded-xl p-3 text-sm outline-none mb-4 shadow-sm">
+      ${cards || `<div class="text-center p-6 bg-white rounded-xl border border-dashed text-gray-400 text-sm">Belum ada data santri</div>`}
+    </div>
+
+    <div id="modal-manual" class="hidden fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"><div class="bg-white rounded-2xl w-full max-w-md p-6"><div class="flex justify-between items-center mb-5"><h3 class="font-bold">Tambah Manual</h3><button type="button" onclick="document.getElementById('modal-manual').classList.add('hidden')" class="w-8 h-8 bg-gray-100 rounded-full"><i class="fas fa-times"></i></button></div><form onsubmit="window.handleAddSantriManual(event)" class="space-y-4"><div><label class="text-xs font-bold text-gray-500">NIS</label><input type="text" id="man-nis" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" required></div><div><label class="text-xs font-bold text-gray-500">Nama Lengkap</label><input type="text" id="man-nama" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" required></div><div><label class="text-xs font-bold text-gray-500">Kelas</label><select id="man-halaqah" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" required>${state.kelas.map(k=>`<option value="${k.nama_kelas}">${k.nama_kelas}</option>`).join('')}</select></div><button type="submit" class="w-full bg-blue-600 text-white py-3.5 rounded-xl font-bold mt-2">Simpan Santri</button></form></div></div>
+    
+    <div id="modal-excel" class="hidden fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"><div class="bg-white rounded-2xl w-full max-w-md p-6"><div class="flex justify-between items-center mb-5"><h3 class="font-bold">Import Excel</h3><button type="button" onclick="document.getElementById('modal-excel').classList.add('hidden')" class="w-8 h-8 bg-gray-100 rounded-full"><i class="fas fa-times"></i></button></div><button type="button" onclick="window.handleDownloadTemplate()" class="bg-blue-600 text-white text-xs px-3 py-2.5 rounded-xl mb-4 w-full font-bold">Download Template Excel</button><input type="file" id="file-excel" accept=".xlsx, .xls, .csv" class="w-full text-sm bg-gray-50 border rounded-xl p-2 mb-4"><button type="button" onclick="window.handleImportExcel()" class="w-full bg-emerald-600 text-white py-3 rounded-xl font-bold">Upload Data</button></div></div>
+    
+    <div id="modal-rapor" class="hidden fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"><div class="bg-white rounded-2xl w-full max-w-md p-6"><div class="flex justify-between items-center mb-5"><h3 class="font-bold">Cetak Rapor</h3><button type="button" onclick="document.getElementById('modal-rapor').classList.add('hidden')" class="w-8 h-8 bg-gray-100 rounded-full"><i class="fas fa-times"></i></button></div><div class="text-center mb-4"><h4 id="rapor-nama" class="font-bold">-</h4><p id="rapor-nis" class="text-xs text-gray-500">-</p><input type="hidden" id="rapor-id-santri"></div><select id="rapor-periode" class="w-full border rounded-xl p-3 text-sm mb-4"><option value="semua">Semua Periode</option><option value="bulan_ini">Bulan Ini</option><option value="bulan_lalu">Bulan Lalu</option></select><div class="grid grid-cols-2 gap-3"><button type="button" onclick="window.prosesCetakRapor('pdf')" class="w-full bg-red-500 text-white py-3 rounded-xl font-bold">PDF</button><button type="button" onclick="window.prosesCetakRapor('excel')" class="w-full bg-emerald-600 text-white py-3 rounded-xl font-bold">Excel</button></div></div></div>
+    
+    <div id="modal-progress" class="hidden fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"><div class="bg-white rounded-2xl w-full max-w-md p-6"><div class="flex justify-between items-center mb-5"><h3 class="font-bold">Update Progress</h3><button type="button" onclick="document.getElementById('modal-progress').classList.add('hidden')" class="w-8 h-8 bg-gray-100 rounded-full"><i class="fas fa-times"></i></button></div><form onsubmit="window.submitProgressSantri(event)" class="space-y-4"><input type="hidden" id="prog-id-santri"><p id="prog-nama-santri" class="text-sm font-bold text-center text-green-700"></p><div><label class="text-xs font-bold text-gray-500">Jumlah Hafalan</label><input type="text" id="prog-jumlah" placeholder="Contoh: 2 Juz" class="w-full border rounded-xl p-2.5 text-sm" required></div><div><label class="text-xs font-bold text-gray-500">Juz Selesai</label><input type="text" id="prog-juz" placeholder="Contoh: Juz 30, 29" class="w-full border rounded-xl p-2.5 text-sm" required></div><div><label class="text-xs font-bold text-gray-500">Murojaah</label><input type="text" id="prog-murojaah" placeholder="Contoh: An-Naba" class="w-full border rounded-xl p-2.5 text-sm" required></div><button type="submit" class="w-full bg-amber-500 text-white py-3 rounded-xl font-bold">Simpan</button></form></div></div>
+    
+    <div id="modal-mutabaah-ustadz" class="hidden fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"><div class="bg-white rounded-2xl w-full max-w-md p-6 h-[80vh] flex flex-col"><div class="flex justify-between items-center mb-5 shrink-0"><h3 class="font-bold">Buku Penghubung</h3><button type="button" onclick="document.getElementById('modal-mutabaah-ustadz').classList.add('hidden')" class="w-8 h-8 bg-gray-100 rounded-full"><i class="fas fa-times"></i></button></div><div id="mutabaah-ustadz-content" class="overflow-y-auto flex-grow space-y-3"></div></div></div>
+    
+    <div id="modal-sertifikat" class="hidden fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"><div class="bg-white rounded-2xl w-full max-w-md p-6"><div class="flex justify-between items-center mb-5"><h3 class="font-bold">Cetak Syahadah / Sertifikat</h3><button type="button" onclick="document.getElementById('modal-sertifikat').classList.add('hidden')" class="w-8 h-8 bg-gray-100 rounded-full"><i class="fas fa-times"></i></button></div><form onsubmit="window.generateSertifikat(event)" class="space-y-4"><input type="hidden" id="cert-id-santri"><h4 id="cert-nama-santri" class="text-center font-bold text-green-700"></h4><div><label class="text-xs font-bold text-gray-500">Penghargaan / Predikat</label><input type="text" id="cert-penghargaan" class="w-full border rounded-xl p-3 text-sm" placeholder="Contoh: Juz 30 Predikat Muntaz" required></div><button type="submit" class="w-full bg-yellow-500 text-white py-3 rounded-xl font-bold">Download PDF</button></form></div></div>
+  `;
+};
+
+window.renderDataKelas = function() {
+  let list = state.kelas.map(k => `<div class="kelas-card bg-white p-3.5 rounded-xl shadow-sm border mb-3 flex items-center gap-3"><div class="w-10 h-10 rounded-full bg-teal-50 text-teal-700 flex items-center justify-center"><i class="fas fa-chalkboard"></i></div><h4 class="font-bold text-sm">${k.nama_kelas}</h4></div>`).join('');
+  return `
+    <div>
+      <button onclick="document.getElementById('modal-kelas').classList.remove('hidden')" class="w-full bg-teal-600 text-white py-3.5 rounded-xl text-sm font-bold mb-5 btn-active"><i class="fas fa-plus-circle"></i> Tambah Kelas Baru</button>
+      <input type="text" onkeyup="window.searchData('.kelas-card', this.value)" placeholder="🔍 Cari Kelas..." class="w-full bg-white border rounded-xl p-3 text-sm outline-none mb-4 shadow-sm">
+      ${list || `<div class="text-center p-6 bg-white rounded-xl border text-gray-400 text-sm">Belum ada data kelas</div>`}
+    </div>
+    <div id="modal-kelas" class="hidden fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"><div class="bg-white rounded-2xl w-full max-w-md p-6"><div class="flex justify-between items-center mb-5"><h3 class="font-bold">Tambah Kelas</h3><button type="button" onclick="document.getElementById('modal-kelas').classList.add('hidden')" class="w-8 h-8 bg-gray-100 rounded-full"><i class="fas fa-times"></i></button></div><form onsubmit="window.handleAddKelas(event)"><input type="text" id="inp-nama-kelas" class="w-full border rounded-xl p-3 text-sm mb-4" placeholder="Nama Kelas / Halaqah" required><button type="submit" class="w-full bg-teal-600 text-white py-3 rounded-xl font-bold">Simpan</button></form></div></div>
+  `;
+};
+
+window.renderDataUstadz = function() {
+  let list = state.ustadz.map(u => `<div class="ustadz-card bg-white p-3.5 rounded-xl shadow-sm border mb-3 flex items-center gap-3"><div class="w-10 h-10 rounded-full bg-indigo-50 text-indigo-700 flex items-center justify-center"><i class="fas fa-user-tie"></i></div><div class="flex-grow"><h4 class="font-bold text-sm">${u.nama_lengkap}</h4><p class="text-[10px] text-gray-500">User: ${u.username}</p></div></div>`).join('');
+  return `
+    <div>
+      <button onclick="document.getElementById('modal-ustadz').classList.remove('hidden')" class="w-full bg-indigo-600 text-white py-3.5 rounded-xl text-sm font-bold mb-5 btn-active"><i class="fas fa-plus"></i> Tambah Akun Ustadz</button>
+      <input type="text" onkeyup="window.searchData('.ustadz-card', this.value)" placeholder="🔍 Cari Ustadz..." class="w-full bg-white border rounded-xl p-3 text-sm outline-none mb-4 shadow-sm">
+      ${list || `<div class="text-center p-6 bg-white rounded-xl border text-gray-400 text-sm">Belum ada data Asatidz</div>`}
+    </div>
+    <div id="modal-ustadz" class="hidden fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"><div class="bg-white rounded-2xl w-full max-w-md p-6"><div class="flex justify-between items-center mb-5"><h3 class="font-bold">Tambah Akun Ustadz</h3><button type="button" onclick="document.getElementById('modal-ustadz').classList.add('hidden')" class="w-8 h-8 bg-gray-100 rounded-full"><i class="fas fa-times"></i></button></div><form onsubmit="window.handleAddUstadz(event)" class="space-y-3"><input type="text" id="ust-nama" class="w-full border rounded-xl p-3 text-sm" placeholder="Nama Lengkap" required><input type="text" id="ust-user" class="w-full border rounded-xl p-3 text-sm" placeholder="Username" required><input type="password" id="ust-pass" class="w-full border rounded-xl p-3 text-sm" placeholder="Password" required><button type="submit" class="w-full bg-indigo-600 text-white py-3 rounded-xl font-bold">Simpan</button></form></div></div>
+  `;
+};
+
+window.renderRiwayatUstadz = function() {
+  let cards = state.setoran.map((s) => {
+    let color = s.kualitas.includes('Lancar') || s.kualitas.includes('Muntaz') || s.kualitas.includes('Jayyid') ? 'text-green-700 bg-green-100 border-green-200' : 'text-red-700 bg-red-100 border-red-200';
+    let detail = (s.surah && s.surah !== '-') ? `${s.surah} (${s.ayat})` : (s.tilawah && s.tilawah !== '-') ? s.tilawah : (s.hadits && s.hadits !== '-') ? s.hadits : 'Laporan Harian';
+    let namaSantri = s.nama_santri || s.nama || 'Tanpa Nama';
+    return `
+    <div class="riwayat-card bg-white p-4 rounded-2xl shadow-sm border mb-3 relative">
+      <div class="absolute top-3 right-3 flex gap-2"><button onclick="window.openEditSetoran('${s.id_setoran}')" class="w-8 h-8 bg-gray-50 text-gray-600 rounded-lg border shadow-sm btn-active"><i class="fas fa-edit"></i></button><button onclick="window.confirmDeleteSetoran('${s.id_setoran}')" class="w-8 h-8 bg-gray-50 text-red-500 rounded-lg border shadow-sm btn-active"><i class="fas fa-trash"></i></button></div>
+      <h4 class="font-bold text-sm leading-tight pr-20">${namaSantri}</h4>
+      <span class="text-[9px] text-gray-400 block mb-2">${new Date(s.tanggal).toLocaleDateString('id-ID')}</span>
+      <span class="px-2 py-1 rounded-md text-[10px] font-bold border ${color} mb-2 inline-block">${s.kualitas}</span>
+      <div class="bg-gray-50 p-3 rounded-xl border"><p class="text-[13px] font-bold">${detail}</p><p class="text-[11px] text-gray-600 italic border-t pt-1 mt-1">${s.catatan || '-'}</p></div>
+    </div>
+  `}).join('');
+  return `
+    <div>
+      <input type="text" onkeyup="window.searchData('.riwayat-card', this.value)" placeholder="🔍 Cari Riwayat (Nama/Surah)..." class="w-full bg-white border rounded-xl p-3 text-sm outline-none mb-4 shadow-sm">
+      ${cards || `<div class="text-center p-8 bg-white rounded-xl border text-gray-400 text-sm">Belum ada riwayat</div>`}
+    </div>
+    
+    <div id="modal-edit-setoran" class="hidden fixed inset-0 bg-black/60 z-[100] flex items-center justify-center p-4"><div class="bg-white rounded-2xl w-full max-w-md p-6 max-h-[85vh] overflow-y-auto"><div class="flex justify-between items-center mb-5"><h3 class="font-bold">Edit Laporan</h3><button type="button" onclick="document.getElementById('modal-edit-setoran').classList.add('hidden')" class="w-8 h-8 bg-gray-100 rounded-full"><i class="fas fa-times"></i></button></div><form onsubmit="window.submitEditSetoran(event)" class="space-y-3"><input type="hidden" id="edit-id-setoran"><select id="edit-surah" class="w-full border rounded-lg p-2.5 text-sm"><option value="-">Kosong</option>${DAFTAR_SURAH.map((surah) => `<option value="${surah}">${surah}</option>`).join('')}</select><input type="text" id="edit-ayat" class="w-full border rounded-lg p-2.5 text-sm" placeholder="Ayat"><input type="text" id="edit-tilawah" class="w-full border rounded-lg p-2.5 text-sm" placeholder="Tilawah"><input type="text" id="edit-hadits" class="w-full border rounded-lg p-2.5 text-sm" placeholder="Hadits"><select id="edit-kualitas" class="w-full border rounded-lg p-2.5 text-sm"><option value="Muntaz">Muntaz</option><option value="Jayyid">Jayyid</option><option value="Maqbul">Maqbul</option><option value="Rasib">Rasib</option></select><textarea id="edit-catatan" class="w-full border rounded-lg p-2.5 text-sm" placeholder="Catatan"></textarea><button type="submit" class="w-full bg-blue-600 text-white font-bold py-3 rounded-xl mt-2">Simpan Edit</button></form></div></div>
+  `;
+};
+
+// ==========================================
+// 5. ORTU VIEWS
+// ==========================================
+window.renderOrtuDashboard = function() {
+  return `
+    <header class="bg-green-700 text-white shadow-md fixed top-0 w-full sm:max-w-md z-50 px-4 h-14 flex items-center justify-between"><div class="flex items-center gap-3"><div class="w-8 h-8 bg-white/20 rounded-full flex items-center justify-center"><i class="fas fa-user-shield text-sm"></i></div><h1 class="font-bold text-sm">Panel Wali Santri</h1></div><button onclick="window.handleLogout()" class="px-3 py-1.5 text-xs rounded-lg bg-red-500/20 text-red-100 hover:bg-red-500 btn-active border border-red-500/30">Keluar</button></header>
+    <main class="flex-grow p-4 pt-16 pb-24 w-full">${state.isLoading ? window.renderLoading() : (state.activeTabOrtu === 'amalan' ? window.renderOrtuMutabaah() : window.renderOrtuBeranda())} ${!state.isLoading ? window.getWatermark() : ''}</main>
+    <nav class="bg-white border-t border-gray-100 fixed bottom-0 w-full sm:max-w-md z-40 h-16 flex justify-around items-center pb-1 px-1"><button onclick="window.switchTabOrtu('beranda')" class="flex flex-col items-center justify-center w-full h-full gap-1 btn-active ${state.activeTabOrtu === 'beranda' ? 'text-green-600' : 'text-gray-400'}"><i class="fas fa-home text-[16px] mb-0.5"></i><span class="text-[9px] font-bold">Laporan TPQ</span></button><button onclick="window.switchTabOrtu('amalan')" class="flex flex-col items-center justify-center w-full h-full gap-1 btn-active ${state.activeTabOrtu === 'amalan' ? 'text-purple-600' : 'text-gray-400'}"><i class="fas fa-clipboard-check text-[16px] mb-0.5"></i><span class="text-[9px] font-bold">Amalan Harian</span></button></nav>
+  `;
+};
+
+window.renderOrtuBeranda = function() {
+  let info = state.santri_info || {};
+  let cards = state.setoran.map((s) => {
+    let color = s.kualitas.includes('Lancar') || s.kualitas.includes('Muntaz') || s.kualitas.includes('Jayyid') ? 'text-green-700 border-green-200' : 'text-red-700 border-red-200';
+    let detail = (s.surah && s.surah !== '-') ? `${s.surah} (${s.ayat})` : (s.tilawah && s.tilawah !== '-') ? s.tilawah : (s.hadits && s.hadits !== '-') ? s.hadits : 'Laporan';
+    return `<div class="bg-white p-4 rounded-2xl shadow-sm border mb-3"><div class="flex justify-between items-start mb-2"><h4 class="font-bold text-gray-800 text-base"><i class="fas fa-check-circle opacity-50 mr-1"></i>Laporan</h4></div><span class="px-2 py-1 rounded-md text-[10px] font-bold border ${color} shadow-sm block mb-3 w-fit">${s.kualitas}</span><div class="bg-gray-50 p-3 rounded-xl border"><p class="text-[14px] font-bold text-center py-1">${detail}</p><p class="text-[11px] text-gray-600 italic text-center border-t pt-2 mt-1">"${s.catatan || '-'}"</p></div><div class="flex justify-between text-[10px] text-gray-400 mt-4 border-t pt-2"><span class="bg-gray-50 px-2 py-1 border rounded"><i class="far fa-calendar-alt"></i> ${new Date(s.tanggal).toLocaleDateString('id-ID')}</span><span class="bg-gray-50 px-2 py-1 border rounded"><i class="fas fa-user-circle"></i> ${s.nama_ustadz}</span></div></div>`
+  }).join('');
+  return `
+    <div class="bg-gradient-to-br from-green-600 to-green-800 rounded-3xl p-6 text-white shadow-lg mb-5 relative overflow-hidden">
+      ${window.getBismillahBg()}
+      <i class="fas fa-mosque absolute -right-4 -bottom-4 text-[100px] text-white opacity-10 z-0"></i>
+      <p class="relative z-10 text-green-200 text-xs font-bold uppercase mb-1">${state.pengaturan.nama_lembaga}</p>
+      <h2 class="relative z-10 text-xl font-bold">Ahlan, ${state.user.nama_lengkap}</h2>
+      <div class="bg-white/10 rounded-xl p-3 inline-flex items-center gap-3 text-xs mt-3 relative z-10"><i class="fas fa-medal"></i><span>Total Laporan: <b class="text-lg">${state.setoran.length}</b> Hari</span></div>
+    </div>
+    ${state.pengumuman ? `<div class="bg-yellow-50 border border-yellow-200 rounded-2xl p-4 shadow-sm mb-5"><h4 class="text-[10px] font-bold text-yellow-800 uppercase mb-1">Pengumuman</h4><p class="text-xs text-yellow-900">${state.pengumuman}</p></div>` : ''}
+    ${state.pengaturan.link_wa ? `<a href="${state.pengaturan.link_wa}" target="_blank" class="w-full bg-green-500 text-white font-bold py-3.5 rounded-xl shadow-md flex justify-center items-center gap-2 mb-5"><i class="fab fa-whatsapp text-xl"></i> Grup WhatsApp Wali</a>` : ''}
+    
+    <div class="flex flex-row gap-2 mb-6 px-1">
+      <div class="w-1/3 bg-emerald-50 rounded-xl p-2 text-center border border-emerald-100"><i class="fas fa-layer-group text-emerald-500 mb-1 text-lg"></i><p class="text-[8px] font-bold uppercase text-emerald-700">Jml Hafalan</p><p class="text-xs font-bold">${info.jumlah_hafalan || '-'}</p></div>
+      <div class="w-1/3 bg-blue-50 rounded-xl p-2 text-center border border-blue-100"><i class="fas fa-book-open text-blue-500 mb-1 text-lg"></i><p class="text-[8px] font-bold uppercase text-blue-700">Juz Selesai</p><p class="text-xs font-bold truncate">${info.juz_hafal || '-'}</p></div>
+      <div class="w-1/3 bg-amber-50 rounded-xl p-2 text-center border border-amber-100"><i class="fas fa-sync-alt text-amber-500 mb-1 text-lg"></i><p class="text-[8px] font-bold uppercase text-amber-700">Murojaah</p><p class="text-xs font-bold truncate">${info.murojaah || '-'}</p></div>
+    </div>
+    
+    <h3 class="text-sm font-bold text-gray-700 mb-3"><i class="fas fa-list-ul text-green-500"></i> Laporan Harian</h3>
+    <div>${cards || `<div class="text-center p-8 bg-white border border-dashed rounded-2xl text-gray-400">Belum ada riwayat setoran.</div>`}</div>
+  `;
+};
+
+window.renderOrtuMutabaah = function() {
+  let cards = state.mutabaah.map(m => `<div class="bg-white rounded-2xl shadow-sm border p-4 mb-4"><span class="text-xs font-bold text-gray-600 block mb-3 border-b pb-2"><i class="far fa-calendar-check text-purple-500"></i> ${new Date(m.tanggal).toLocaleDateString('id-ID')}</span><div class="grid grid-cols-5 gap-1 text-center mb-3">${['subuh','dzuhur','ashar','maghrib','isya'].map(w => `<div class="flex flex-col items-center"><div class="w-6 h-6 rounded-full flex items-center justify-center ${m[w]==='Ya'?'bg-green-100 text-green-600':'bg-red-50 text-red-400'}"><i class="fas fa-${m[w]==='Ya'?'check':'times'} text-[10px]"></i></div><span class="text-[9px] capitalize">${w}</span></div>`).join('')}</div><div class="flex justify-around bg-purple-50 p-2 rounded-lg border mb-3"><p class="text-[10px] text-purple-800">Dhuha: <b>${m.dhuha}</b></p><p class="text-[10px] text-purple-800">Tilawah: <b>${m.tilawah}</b></p></div><div class="text-[11px] text-gray-600 italic bg-gray-50 p-2 rounded">"${m.catatan || '-'}"</div></div>`).join('');
+  return `
+    <div class="mb-5"><h3 class="text-sm font-bold text-gray-800 mb-2"><i class="fas fa-clipboard-list text-purple-600"></i> Input Amalan Harian</h3><div class="bg-white rounded-2xl shadow-sm border p-5 mb-8"><form onsubmit="window.submitMutabaah(event)" class="space-y-4"><div><label class="block text-xs font-bold text-gray-500 mb-1">Tanggal</label><input type="date" id="mut-tgl" class="w-full bg-gray-50 border rounded-xl p-3 text-sm" value="${new Date().toISOString().split('T')[0]}" required></div><div><label class="block text-xs font-bold text-purple-700 mb-2">Shalat Wajib</label><div class="grid grid-cols-2 gap-2 text-sm">${['subuh','dzuhur','ashar','maghrib','isya'].map(w=>`<label class="flex items-center space-x-2 bg-gray-50 p-2 rounded border"><input type="checkbox" id="mut-${w}" class="w-4 h-4 text-purple-600"><span class="capitalize">${w}</span></label>`).join('')}</div></div><div><label class="block text-xs font-bold text-purple-700 mb-2 mt-2">Sunnah</label><div class="grid grid-cols-2 gap-2 text-sm"><label class="flex items-center space-x-2 bg-gray-50 p-2 rounded border"><input type="checkbox" id="mut-dhuha" class="w-4 h-4 text-purple-600"><span>Dhuha</span></label><label class="flex items-center space-x-2 bg-gray-50 p-2 rounded border"><input type="checkbox" id="mut-tilawah" class="w-4 h-4 text-purple-600"><span>Tilawah</span></label></div></div><div><label class="block text-xs font-bold text-gray-500 mb-1 mt-2">Catatan Orang Tua</label><textarea id="mut-catatan" rows="2" class="w-full bg-gray-50 border rounded-xl p-3 text-sm"></textarea></div><button type="submit" class="w-full bg-purple-600 text-white font-bold py-3.5 rounded-xl btn-active">Kirim Laporan</button></form></div><h3 class="text-sm font-bold text-gray-800 mb-3"><i class="fas fa-history text-purple-500"></i> Riwayat</h3><div>${cards||'<div class="text-center p-8 bg-white border border-dashed rounded-2xl text-gray-400">Belum ada catatan.</div>'}</div></div>
+  `;
+};
+
+// ==========================================
+// 6. LOGIKA & HANDLERS
+// ==========================================
+window.handleSubmitSetoran = async function(e) {
+  e.preventDefault();
+  const sel = document.getElementById('inp-santri');
+  if (!sel || !sel.value) return Swal.fire('Peringatan', 'Pilih santri terlebih dahulu!', 'warning');
+  
+  let surahVal = '-', ayatVal = '-', tilawahVal = '-', haditsVal = '-';
+  if (state.inputType === 'hafalan') {
+    surahVal = document.getElementById('inp-surah').value;
+    ayatVal = document.getElementById('inp-ayat').value;
+    if (!surahVal || surahVal === '-') return Swal.fire('Peringatan', 'Silakan pilih Surah!', 'warning');
+  } else if (state.inputType === 'tilawah') {
+    tilawahVal = document.getElementById('inp-tilawah').value;
+  } else if (state.inputType === 'hadits') {
+    haditsVal = document.getElementById('inp-hadits').value;
+  }
+
+  const payload = {
+    tanggal: new Date().toISOString().split('T')[0],
+    id_santri: sel.value,
+    nama_santri: sel.options[sel.selectedIndex].text.split(' (')[0],
+    surah: surahVal,
+    ayat: ayatVal,
+    tilawah: tilawahVal,
+    hadits: haditsVal,
+    kualitas: document.getElementById('inp-kualitas').value,
+    catatan: document.getElementById('inp-catatan').value,
+    nama_ustadz: state.user.nama_lengkap
+  };
+
+  Swal.fire({ title: 'Menyimpan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  const res = await window.apiCall('addSetoran', payload);
+  if (res.success) {
+    Swal.fire('Berhasil', res.message, 'success');
+    window.loadDashboardData();
+  } else {
+    Swal.fire('Gagal', res.message, 'error');
+  }
+};
+
+window.handleLogin = async function(e) {
+  e.preventDefault();
+  const u = document.getElementById('username').value.trim();
+  const p = document.getElementById('password').value.trim();
+  const errorDiv = document.getElementById('login-error');
+  const btn = document.getElementById('btn-login');
+  
+  if (errorDiv) errorDiv.classList.add('hidden');
+  if (document.activeElement) document.activeElement.blur();
+  if (btn) { btn.innerHTML = '<i class="fas fa-circle-notch fa-spin mr-1"></i> Memeriksa...'; btn.disabled = true; }
+  
+  await new Promise(resolve => setTimeout(resolve, 100));
+  const res = await window.apiCall('login', { username: u, password: p });
+  
+  if (res.success) {
+    state.user = res.user;
+    state.activeTab = 'beranda';
+    state.activeTabOrtu = 'beranda';
+    window.renderApp();
+    window.loadDashboardData();
+  } else {
+    if (btn) { btn.innerHTML = 'Masuk Sekarang'; btn.disabled = false; }
+    if (errorDiv) {
+      errorDiv.innerHTML = `<i class="fas fa-exclamation-circle mr-1"></i> ${res.message || 'Username atau Password yang Anda masukkan salah!'}`;
+      errorDiv.classList.remove('hidden');
+    }
+  }
+};
+
+window.handleLogout = function() { state.user = null; window.renderApp(); };
+
+window.loadDashboardData = async function() {
+  state.isLoading = true;
+  window.renderApp();
+  const res = await window.apiCall(
+    state.user.role === 'Ustadz' ? 'getDataUstadz' : 'getDataOrtu',
+    state.user.role === 'Ustadz' ? {} : { id_santri: state.user.id_santri }
+  );
+  if (res.success) {
+    state = { ...state, ...res };
+    state.isLoading = false;
+    window.renderApp();
+  } else {
+    state.isLoading = false;
+    window.renderApp();
+    Swal.fire('Error', res.message || 'Gagal memuat data', 'error');
+  }
+};
+
+window.switchTab = function(tab) { state.activeTab = tab; window.renderApp(); };
+window.switchTabOrtu = function(tab) { state.activeTabOrtu = tab; window.renderApp(); };
+window.switchInputType = function(type) { state.inputType = type; window.renderApp(); };
+
+window.compressAndPreviewImage = function(event) {
+  const file = event.target.files[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = function(e) {
+    const img = new Image();
+    img.onload = function() {
+      const canvas = document.createElement('canvas');
+      const MAX_SIZE = 150;
+      let width = img.width, height = img.height;
+      if (width > height) {
+        if (width > MAX_SIZE) { height *= MAX_SIZE / width; width = MAX_SIZE; }
+      } else {
+        if (height > MAX_SIZE) { width *= MAX_SIZE / height; height = MAX_SIZE; }
+      }
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d');
+      ctx.fillStyle = "#ffffff";
+      ctx.fillRect(0, 0, width, height);
+      ctx.drawImage(img, 0, 0, width, height);
+      
+      const base64String = canvas.toDataURL('image/jpeg', 0.6);
+      document.getElementById('preview-logo').src = base64String;
+      document.getElementById('inp-logo-base64').value = base64String;
+    };
+    img.src = e.target.result;
+  };
+  reader.readAsDataURL(file);
+};
+
+window.handleSavePengaturan = async function(e) {
+  e.preventDefault();
+  const payload = {
+    nama_lembaga: document.getElementById('set-lembaga').value,
+    nama_pimpinan: document.getElementById('set-pimpinan').value,
+    logo: document.getElementById('inp-logo-base64').value,
+    link_wa: document.getElementById('set-wa').value,
+    alamat: document.getElementById('set-alamat').value,
+    telepon: document.getElementById('set-telepon').value,
+    email: document.getElementById('set-email').value,
+    website: document.getElementById('set-website').value
+  };
+  if (document.activeElement) document.activeElement.blur();
+  Swal.fire({ title: 'Menyimpan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  const res = await window.apiCall('savePengaturan', payload);
+  if (res.success) {
+    Swal.fire('Berhasil', res.message, 'success');
+    state.pengaturan = payload;
+    window.renderApp();
+  }
+};
+
+window.populateSantriSelect = function() {
+  const sel = document.getElementById('inp-santri');
+  if (sel) sel.innerHTML = '<option value="">Pilih Santri...</option>' + state.santri.map(s => `<option value="${s.id_santri}">${s.nama_santri || s.nama || 'Tanpa Nama'} (${s.nis || '-'})</option>`).join('');
+};
+
+window.handleAddSantriManual = async function(e) {
+  e.preventDefault();
+  const nis = document.getElementById('man-nis').value.trim(), nama = document.getElementById('man-nama').value;
+  const payload = {
+    nis: nis,
+    nama: nama,
+    halaqah: document.getElementById('man-halaqah').value,
+    username_ortu: nama.split(" ")[0].toLowerCase().replace(/[^a-z0-9]/g, "") + nis,
+    password_ortu: window.generateRandomPass()
+  };
+  document.getElementById('modal-manual').classList.add('hidden');
+  Swal.fire({ title: 'Menyimpan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  const res = await window.apiCall('addSantriManual', payload);
+  if (res.success) { Swal.fire('Berhasil', res.message, 'success'); window.loadDashboardData(); }
+};
+
+window.handleAddKelas = async function(e) {
+  e.preventDefault();
+  document.getElementById('modal-kelas').classList.add('hidden');
+  Swal.fire({ title: 'Menyimpan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  const res = await window.apiCall('addKelas', { nama_kelas: document.getElementById('inp-nama-kelas').value });
+  if (res.success) { Swal.fire('Berhasil', res.message, 'success'); window.loadDashboardData(); }
+};
+
+window.handleAddUstadz = async function(e) {
+  e.preventDefault();
+  document.getElementById('modal-ustadz').classList.add('hidden');
+  Swal.fire({ title: 'Menyimpan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  const res = await window.apiCall('addUstadz', {
+    nama_lengkap: document.getElementById('ust-nama').value,
+    username: document.getElementById('ust-user').value.trim(),
+    password: document.getElementById('ust-pass').value
+  });
+  if (res.success) { Swal.fire('Berhasil', res.message, 'success'); window.loadDashboardData(); }
+  else { Swal.fire('Gagal', res.message, 'error'); }
+};
+
+window.handleSavePengumuman = async function(e) {
+  e.preventDefault();
+  Swal.fire({ title: 'Menyiarkan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  const res = await window.apiCall('savePengumuman', { pesan: document.getElementById('inp-pengumuman').value });
+  if (res.success) {
+    Swal.fire('Berhasil', res.message, 'success');
+    state.pengumuman = document.getElementById('inp-pengumuman').value;
+    window.renderApp();
+  }
+};
+
+window.submitMutabaah = async function(e) {
+  e.preventDefault();
+  const payload = {
+    tanggal: document.getElementById('mut-tgl').value,
+    id_santri: state.user.id_santri,
+    subuh: document.getElementById('mut-subuh').checked ? 'Ya' : 'Tidak',
+    dzuhur: document.getElementById('mut-dzuhur').checked ? 'Ya' : 'Tidak',
+    ashar: document.getElementById('mut-ashar').checked ? 'Ya' : 'Tidak',
+    maghrib: document.getElementById('mut-maghrib').checked ? 'Ya' : 'Tidak',
+    isya: document.getElementById('mut-isya').checked ? 'Ya' : 'Tidak',
+    dhuha: document.getElementById('mut-dhuha').checked ? 'Ya' : 'Tidak',
+    tilawah: document.getElementById('mut-tilawah').checked ? 'Ya' : 'Tidak',
+    catatan: document.getElementById('mut-catatan').value
+  };
+  Swal.fire({ title: 'Menyimpan...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  const res = await window.apiCall('addMutabaah', payload);
+  if (res.success) { Swal.fire('Berhasil', res.message, 'success'); window.loadDashboardData(); }
+};
+
+window.openModalMutabaahUstadz = function(id_santri) {
+  const data = state.mutabaah.filter(m => m.id_santri === id_santri).sort((a, b) => new Date(b.tanggal) - new Date(a.tanggal));
+  document.getElementById('mutabaah-ustadz-content').innerHTML = data.length
+    ? data.map(m => `<div class="bg-purple-50 rounded border p-3 mb-2 text-xs"><span class="font-bold text-purple-700 block mb-1">${new Date(m.tanggal).toLocaleDateString('id-ID')}</span>${['subuh','dzuhur','ashar','maghrib','isya','dhuha','tilawah'].map(w => m[w]==='Ya'?`<span class="bg-green-500 text-white px-1.5 py-0.5 mr-1 rounded capitalize">${w}</span>`:``).join('')}<p class="mt-2 italic">"${m.catatan||'-'}"</p></div>`).join('')
+    : '<p class="text-center p-4 text-gray-500 text-xs">Belum ada catatan amalan.</p>';
+  document.getElementById('modal-mutabaah-ustadz').classList.remove('hidden');
+};
+
+window.openEditSetoran = function(id) {
+  const s = state.setoran.find(x => x.id_setoran === id);
+  if (!s) return;
+  document.getElementById('edit-id-setoran').value = s.id_setoran;
+  document.getElementById('edit-surah').value = s.surah || '-';
+  document.getElementById('edit-ayat').value = s.ayat === '-' ? '' : s.ayat;
+  document.getElementById('edit-tilawah').value = s.tilawah === '-' ? '' : s.tilawah;
+  document.getElementById('edit-hadits').value = s.hadits === '-' ? '' : s.hadits;
+  document.getElementById('edit-kualitas').value = s.kualitas || 'Jayyid';
+  document.getElementById('edit-catatan').value = s.catatan || '';
+  document.getElementById('modal-edit-setoran').classList.remove('hidden');
+};
+
+window.submitEditSetoran = async function(e) {
+  e.preventDefault();
+  let sv = document.getElementById('edit-surah').value, av = document.getElementById('edit-ayat').value, tv = document.getElementById('edit-tilawah').value, hv = document.getElementById('edit-hadits').value;
+  const payload = {
+    id_setoran: document.getElementById('edit-id-setoran').value,
+    surah: !sv || sv === '-' ? '-' : sv,
+    ayat: !av || av.trim() === '' ? '-' : av,
+    tilawah: !tv || tv.trim() === '' ? '-' : tv,
+    hadits: !hv || hv.trim() === '' ? '-' : hv,
+    kualitas: document.getElementById('edit-kualitas').value,
+    catatan: document.getElementById('edit-catatan').value
+  };
+  document.getElementById('modal-edit-setoran').classList.add('hidden');
+  Swal.fire({ title: 'Memperbarui...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  const res = await window.apiCall('editSetoran', payload);
+  if (res.success) { Swal.fire('Berhasil', res.message, 'success'); window.loadDashboardData(); }
+};
+
+window.confirmDeleteSetoran = function(id) {
+  Swal.fire({ title: 'Hapus laporan?', text: "Data yang dihapus tidak dapat dikembalikan!", icon: 'warning', showCancelButton: true, confirmButtonColor: '#ef4444', confirmButtonText: 'Ya, Hapus!' }).then(async (r) => {
+    if (r.isConfirmed) {
+      Swal.fire({ title: 'Menghapus...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+      const res = await window.apiCall('deleteSetoran', { id_setoran: id });
+      if (res.success) { Swal.fire('Terhapus', res.message, 'success'); window.loadDashboardData(); }
+    }
+  });
+};
+
+window.handleDownloadTemplate = function() {
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([['NIS', 'Nama Lengkap', 'Halaqah'], ['2026001', 'Ahmad Fulan', 'Abu Bakar']]), "Template");
+  XLSX.writeFile(wb, "Template_Import.xlsx");
+};
+
+window.handleImportExcel = function() {
+  const f = document.getElementById('file-excel').files[0];
+  if (!f) return Swal.fire('Peringatan', 'Pilih file Excel', 'warning');
+  const reader = new FileReader();
+  reader.onload = async function(e) {
+    const wb = XLSX.read(new Uint8Array(e.target.result), { type: 'array' });
+    const data = XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]], { header: 1 });
+    let pData = [];
+    for (let i = 1; i < data.length; i++) {
+      if (data[i][0] && data[i][1]) {
+        pData.push({
+          nis: data[i][0].toString(),
+          nama: data[i][1],
+          halaqah: data[i][2] || '-',
+          username_ortu: data[i][1].split(" ")[0].toLowerCase().replace(/[^a-z0-9]/g, "") + data[i][0].toString(),
+          password_ortu: window.generateRandomPass()
+        });
+      }
+    }
+    if (pData.length === 0) return Swal.fire('Error', 'File kosong atau format salah', 'error');
+    document.getElementById('modal-excel').classList.add('hidden');
+    Swal.fire({ title: 'Mengimport...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+    const res = await window.apiCall('addSantriMassal', { data: pData });
+    if (res.success) { Swal.fire('Berhasil', res.message, 'success'); window.loadDashboardData(); }
+  };
+  reader.readAsArrayBuffer(f);
+};
+
+window.openModalProgress = function(id) {
+  const s = state.santri.find(x => x.id_santri === id);
+  if (!s) return;
+  document.getElementById('prog-id-santri').value = s.id_santri;
+  document.getElementById('prog-nama-santri').innerText = s.nama_santri || s.nama || 'Tanpa Nama';
+  document.getElementById('prog-jumlah').value = s.jumlah_hafalan || '';
+  document.getElementById('prog-juz').value = s.juz_hafal || '';
+  document.getElementById('prog-murojaah').value = s.murojaah || '';
+  document.getElementById('modal-progress').classList.remove('hidden');
+};
+
+window.submitProgressSantri = async function(e) {
+  e.preventDefault();
+  document.getElementById('modal-progress').classList.add('hidden');
+  Swal.fire({ title: 'Memperbarui...', allowOutsideClick: false, didOpen: () => Swal.showLoading() });
+  const res = await window.apiCall('updateProgress', {
+    id_santri: document.getElementById('prog-id-santri').value,
+    jumlah_hafalan: document.getElementById('prog-jumlah').value,
+    juz_hafal: document.getElementById('prog-juz').value,
+    murojaah: document.getElementById('prog-murojaah').value
+  });
+  if (res.success) { Swal.fire('Berhasil', res.message, 'success'); window.loadDashboardData(); }
+};
+
+window.openModalRapor = function(id) {
+  const s = state.santri.find(x => x.id_santri === id);
+  if (!s) return;
+  document.getElementById('rapor-nama').innerText = s.nama_santri || s.nama || 'Tanpa Nama';
+  document.getElementById('rapor-nis').innerText = 'NIS: ' + (s.nis || '-');
+  document.getElementById('rapor-id-santri').value = id;
+  document.getElementById('modal-rapor').classList.remove('hidden');
+};
+
+window.prosesCetakRapor = function(fmt) {
+  const id = document.getElementById('rapor-id-santri').value, p = document.getElementById('rapor-periode').value, s = state.santri.find(x => x.id_santri === id);
+  let d = state.setoran.filter(x => x.id_santri === id);
+  const now = new Date();
+  if (p === 'bulan_ini') d = d.filter(x => new Date(x.tanggal).getMonth() === now.getMonth() && new Date(x.tanggal).getFullYear() === now.getFullYear());
+  else if (p === 'bulan_lalu') {
+    const lastMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+    d = d.filter(x => new Date(x.tanggal).getMonth() === lastMonth.getMonth() && new Date(x.tanggal).getFullYear() === lastMonth.getFullYear());
+  }
+  document.getElementById('modal-rapor').classList.add('hidden');
+  if (d.length === 0) return Swal.fire('Info', 'Tidak ada data pada periode tersebut', 'info');
+  d.sort((a, b) => new Date(a.tanggal) - new Date(b.tanggal));
+  if (fmt === 'excel') window.cetakRaporExcel(s, d, p);
+  else window.cetakRaporPDF(s, d, p);
+};
+
+window.cetakRaporExcel = function(s, d, p) {
+  const namaS = s.nama_santri || s.nama || 'Tanpa Nama';
+  const wb = XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb, XLSX.utils.aoa_to_sheet([
+    ['LAPORAN TAHFIDZ - ' + state.pengaturan.nama_lembaga.toUpperCase()], [],
+    ['Santri:', namaS], ['NIS:', s.nis || '-'], ['Halaqah:', s.halaqah || '-'], [],
+    ['Tanggal', 'Hafalan', 'Tilawah', 'Hadits', 'Kualitas', 'Catatan', 'Ustadz'],
+    ...d.map(x => [new Date(x.tanggal).toLocaleDateString('id-ID'), x.surah !== '-' ? `${x.surah} (${x.ayat})` : '-', x.tilawah || '-', x.hadits || '-', x.kualitas, x.catatan || '-', x.nama_ustadz])
+  ]), "Rapor");
+  XLSX.writeFile(wb, `Rapor_${namaS.replace(/\s+/g, '_')}.xlsx`);
+  Swal.fire('Berhasil', 'Rapor Excel berhasil diunduh', 'success');
+};
+
+window.cetakRaporPDF = function(s, d, p) {
+  const namaS = s.nama_santri || s.nama || 'Tanpa Nama';
+  const doc = new window.jspdf.jsPDF();
+  doc.setFont("helvetica", "bold");
+  doc.text(state.pengaturan.nama_lembaga, 14, 15);
+  doc.setFontSize(10);
+  doc.setFont("helvetica", "normal");
+  doc.text(`Nama: ${namaS} | NIS: ${s.nis || '-'} | Kelas: ${s.halaqah}`, 14, 25);
+  doc.autoTable({
+    head: [["Tgl", "Hafalan", "Tilawah", "Hadits", "Kualitas", "Catatan"]],
+    body: d.map(x => [new Date(x.tanggal).toLocaleDateString('id-ID'), x.surah !== '-' ? `${x.surah}(${x.ayat})` : '-', x.tilawah, x.hadits, x.kualitas, x.catatan]),
+    startY: 35,
+    styles: { fontSize: 8 }
+  });
+  doc.save(`Rapor_${namaS.replace(/\s+/g, '_')}.pdf`);
+  Swal.fire('Berhasil', 'Rapor PDF berhasil diunduh', 'success');
+};
+
+window.openModalSertifikat = function(id) {
+  const s = state.santri.find(x => x.id_santri === id);
+  if (!s) return;
+  document.getElementById('cert-nama-santri').innerText = s.nama_santri || s.nama || 'Tanpa Nama';
+  document.getElementById('cert-id-santri').value = id;
+  document.getElementById('modal-sertifikat').classList.remove('hidden');
+};
+
+window.generateSertifikat = function(e) {
+  e.preventDefault();
+  document.getElementById('modal-sertifikat').classList.add('hidden');
+  try {
+    const s = state.santri.find(x => x.id_santri === document.getElementById('cert-id-santri').value);
+    const namaS = s.nama_santri || s.nama || 'Tanpa Nama';
+    const penghargaan = document.getElementById('cert-penghargaan').value;
+    const namaLembaga = state.pengaturan.nama_lembaga || 'TPQ Al-Hidayah';
+    const namaPimpinan = state.pengaturan.nama_pimpinan || 'Pimpinan TPQ';
+    const logoData = state.pengaturan.logo;
+    
+    const { jsPDF } = window.jspdf;
+    const doc = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' });
+    
+    doc.setFillColor(252, 253, 248); doc.rect(0, 0, 297, 210, 'F');
+    doc.setDrawColor(218, 165, 32); doc.setLineWidth(4); doc.rect(12, 12, 273, 186);
+    doc.setDrawColor(21, 128, 61); doc.setLineWidth(1); doc.rect(17, 17, 263, 176);
+
+    if (logoData && logoData.startsWith('data:image')) {
+      doc.setGState(new doc.GState({ opacity: 0.05 }));
+      doc.addImage(logoData, 'PNG', 98, 55, 100, 100);
+      doc.setGState(new doc.GState({ opacity: 1.0 }));
+      doc.addImage(logoData, 'PNG', 138, 20, 20, 20);
+    }
+
+    doc.setFont("helvetica", "bold"); doc.setFontSize(18); doc.setTextColor(21, 128, 61);
+    doc.text(namaLembaga.toUpperCase(), 148.5, 46, { align: 'center' });
+
+    const alamat = state.pengaturan.alamat || '';
+    if (alamat) {
+      doc.setFont("helvetica", "normal"); doc.setFontSize(10); doc.setTextColor(80, 80, 80);
+      doc.text(alamat, 148.5, 52, { align: 'center' });
+    }
+
+    doc.setFont("helvetica", "bold"); doc.setFontSize(32); doc.setTextColor(218, 165, 32);
+    doc.text("SYAHADAH TAHFIDZ AL-QURAN", 148.5, 70, { align: 'center' });
+
+    doc.setFont("helvetica", "italic"); doc.setFontSize(12); doc.setTextColor(50, 50, 50);
+    doc.text("Dengan memohon ridho Allah SWT, kami menerangkan bahwa:", 148.5, 82, { align: 'center' });
+
+    doc.setFont("times", "bolditalic"); doc.setFontSize(40); doc.setTextColor(0, 0, 0);
+    doc.text(namaS, 148.5, 100, { align: 'center' });
+
+    doc.setDrawColor(200, 200, 200); doc.setLineWidth(0.5); doc.line(70, 104, 227, 104);
+
+    doc.setFont("helvetica", "normal"); doc.setFontSize(12); doc.setTextColor(80, 80, 80);
+    doc.text(`Nomor Induk Santri: ${s.nis || '-'}   |   Halaqah: ${s.halaqah}`, 148.5, 112, { align: 'center' });
+
+    doc.setFontSize(14); doc.setTextColor(50, 50, 50);
+    doc.text("Telah menyelesaikan pencapaian hafalan/target:", 148.5, 126, { align: 'center' });
+
+    doc.setFont("helvetica", "bold"); doc.setFontSize(22); doc.setTextColor(21, 128, 61);
+    doc.text(`"${penghargaan}"`, 148.5, 138, { align: 'center' });
+
+    doc.setFont("helvetica", "italic"); doc.setFontSize(11); doc.setTextColor(100, 100, 100);
+    doc.text(""Sebaik-baik kalian adalah yang mempelajari Al-Qur'an dan mengajarkannya." (HR. Bukhari)", 148.5, 155, { align: 'center' });
+
+    const today = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
+    doc.setFont("helvetica", "normal"); doc.setFontSize(12); doc.setTextColor(50, 50, 50);
+    doc.text(`Ditetapkan pada: ${today}`, 230, 168, { align: 'center' });
+    doc.text("Mengetahui, Pimpinan", 230, 174, { align: 'center' });
+    doc.setDrawColor(100, 100, 100); doc.setLineWidth(0.5); doc.line(195, 187, 265, 187);
+    doc.setFont("helvetica", "bold"); doc.setFontSize(12); doc.setTextColor(0, 0, 0);
+    doc.text(namaPimpinan, 230, 191, { align: 'center' });
+
+    doc.save(`Syahadah_${namaS.replace(/\s+/g, '_')}.pdf`);
+    Swal.fire('Berhasil', 'Sertifikat berhasil diunduh!', 'success');
+  } catch (err) {
+    console.error(err);
+    Swal.fire('Error', 'Gagal membuat sertifikat: ' + err.message, 'error');
+  }
+};
+
+// ==========================================
+// 7. INISIALISASI
+// ==========================================
+document.addEventListener('DOMContentLoaded', window.renderApp);
+</script>
+</body>
+</html>
