@@ -350,7 +350,7 @@ window.renderDataSantri = function() {
       </div>
       <div class="mb-3 bg-indigo-50/50 p-2 rounded-lg border text-[10px] flex justify-between items-center">
         <div><span class="text-indigo-700 font-bold block mb-0.5"><i class="fas fa-key"></i> Akun Wali Santri:</span><span class="text-gray-600">User: <b class="text-indigo-900">${s.username_ortu}</b> | Pass: <b class="text-indigo-900">${s.password_ortu}</b></span></div>
-        <button onclick="window.copyToClipboard('Akun Wali Santri Ananda ${namaSantri}\nUsername: ${s.username_ortu}\nPassword: ${s.password_ortu}')" class="w-8 h-8 rounded bg-white shadow-sm flex items-center justify-center text-indigo-500 btn-active"><i class="fas fa-copy"></i></button>
+        <button onclick="window.copyToClipboard('Akun Wali Santri Ananda ${namaSantri}\\nUsername: ${s.username_ortu}\\nPassword: ${s.password_ortu}')")" class="w-8 h-8 rounded bg-white shadow-sm flex items-center justify-center text-indigo-500 btn-active"><i class="fas fa-copy"></i></button>
       </div>
       <div class="flex justify-end gap-1.5 border-t pt-3">
         <button onclick="window.openModalSertifikat('${s.id_santri}')" class="bg-yellow-50 text-yellow-600 px-3 py-1.5 rounded border text-[10px] font-bold btn-active"><i class="fas fa-award"></i> Sertifikat</button>
@@ -925,8 +925,8 @@ window.generateSertifikat = function(e) {
     doc.text(`"${penghargaan}"`, 148.5, 138, { align: 'center' });
 
     doc.setFont("helvetica", "italic"); doc.setFontSize(11); doc.setTextColor(100, 100, 100);
-    doc.text(""Sebaik-baik kalian adalah yang mempelajari Al-Qur'an dan mengajarkannya." (HR. Bukhari)", 148.5, 155, { align: 'center' });
-
+   doc.text(`"Sebaik-baik kalian adalah yang mempelajari Al-Qur'an dan mengajarkannya." (HR. Bukhari)`, 148.5, 155, { align: 'center' });
+    
     const today = new Date().toLocaleDateString('id-ID', { day: 'numeric', month: 'long', year: 'numeric' });
     doc.setFont("helvetica", "normal"); doc.setFontSize(12); doc.setTextColor(50, 50, 50);
     doc.text(`Ditetapkan pada: ${today}`, 230, 168, { align: 'center' });
